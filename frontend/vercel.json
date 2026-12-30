@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "public",
+  "functions": { "api/proxy.mjs": { "maxDuration": 60 } },
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/proxy?route=api/:path*" },
+    { "source": "/docs", "destination": "/api/proxy?route=docs" },
+    { "source": "/openapi.json", "destination": "/api/proxy?route=openapi.json" },
+    { "source": "/health", "destination": "/api/proxy?route=health" }
+  ]
+}

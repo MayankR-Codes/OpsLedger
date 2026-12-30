@@ -1,0 +1,23 @@
+# Render backend only. Configure secret values in the dashboard, not in Git.
+services:
+  - type: web
+    name: opsledger-backend
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt && python -m scripts.build_vector_index
+    startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: RETRIEVAL_MODE
+        value: hybrid
+      - key: SERVE_LOCAL_FRONTEND
+        value: "false"
+      - key: MODEL_METRICS_ENDPOINT_ENABLED
+        value: "false"
