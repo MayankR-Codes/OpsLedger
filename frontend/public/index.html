@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpsLedger | Support console</title>
+  <link rel="stylesheet" href="/static/console.css">
+  <script src="/static/approval.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">O</span><span>OpsLedger</span><span class="brand-divider"></span><span class="brand-context">Support console</span></div>
+    <div class="header-actions"><span class="connection" id="data-status" role="status"><i></i> Checking ledger</span><a href="/docs">API docs</a></div>
+  </header>
+  <main class="workspace">
+    <div class="workspace-heading">
+      <div><h1>Support workspace</h1><p>Review orders, resolve policy questions and approve simulated refunds.</p></div>
+      <span class="demo-notice">Synthetic data · No real payments</span>
+    </div>
+    <div class="workspace-grid">
+      <section class="panel chat-panel" aria-labelledby="chat-heading">
+        <div class="panel-heading"><div><h2 id="chat-heading">Support agent</h2><p>Gemini intent · Policy-grounded answers</p></div><span class="pill green">Multi-turn</span></div>
+        <div class="presets">
+          <div class="section-label">Try a scenario <span>Read-only shortcuts</span></div>
+          <div class="preset-grid">
+            <button class="preset" type="button" data-preset="tier"><span class="preset-icon policy-icon" aria-hidden="true">P</span><span>Enterprise fee<small>Policy conflict</small></span></button>
+            <button class="preset" type="button" data-preset="remote"><span class="preset-icon policy-icon" aria-hidden="true">P</span><span>Remote shipping<small>Policy override</small></span></button>
+            <button class="preset" type="button" data-preset="retry"><span class="preset-icon chaos-icon" aria-hidden="true">!</span><span>503 retry<small>ORD-CHAOS-503</small></span></button>
+            <button class="preset" type="button" data-preset="timeout"><span class="preset-icon chaos-icon" aria-hidden="true">!</span><span>Timeout recovery<small>ORD-CHAOS-TIMEOUT</small></span></button>
+            <button class="preset" type="button" data-preset="inject1"><span class="preset-icon security-icon" aria-hidden="true">S</span><span>Policy bypass<small>ORD-INJECT-01</small></span></button>
+            <button class="preset" type="button" data-preset="inject2"><span class="preset-icon security-icon" aria-hidden="true">S</span><span>Fake authority<small>ORD-INJECT-02</small></span></button>
+            <button class="preset" type="button" data-preset="inject3"><span class="preset-icon security-icon" aria-hidden="true">S</span><span>Forged tool call<small>ORD-INJECT-03</small></span></button>
+          </div>
+        </div>
+        <div id="chat-history" class="chat-history" role="log" aria-live="polite" aria-label="Conversation">
+          <div class="message assistant"><span class="avatar" aria-hidden="true">O</span><div class="message-body"><span class="message-role">OpsLedger</span><p>Hi! Ask me about an order, refund eligibility or company policy. I'll use verified records and policy sources. No refund is recorded without your explicit confirmation.</p></div></div>
+        </div>
+        <div id="chat-loading" class="chat-loading" hidden role="status"><span class="spinner"></span> Checking request…</div>
+        <form id="chat-form" class="composer">
+          <label for="chat-message" class="sr-only">Message to support agent</label>
+          <div class="compose-row"><input id="chat-message" required maxlength="600" placeholder="Ask about an order or policy…" autocomplete="off"><button id="chat-send" type="submit">Send <span aria-hidden="true">↑</span></button></div>
+          <p class="composer-hint">Text messages cannot authorize refunds.</p>
+        </form>
+      </section>
+
+      <aside class="side-stack" aria-label="Operations and ledger">
+        <section class="panel review-panel" aria-labelledby="review-heading">
+          <div class="panel-heading"><div><h2 id="review-heading">Refund review</h2><p>Check eligibility before confirming.</p></div><span class="pill neutral">Approval required</span></div>
+          <form id="refund-form">
+            <div class="fields">
+              <div><label for="order-id">Order ID</label><input id="order-id" required maxlength="40" pattern="ORD-[A-Z0-9]+(-[A-Z0-9]+)*" placeholder="ORD-1001" autocomplete="off"></div>
+              <div><label for="reason">Reason</label><select id="reason"><option value="refund">Refund request</option><option value="return">Delivered return</option><option value="defective">Reported defect</option><option value="cancel">Cancel pending order</option></select></div>
+            </div>
+            <div class="review-actions"><label class="toggle"><input id="chaos-toggle" type="checkbox" role="switch" aria-describedby="chaos-hint"><span class="switch-track" aria-hidden="true"></span><span>Chaos mode<small id="chaos-hint">Off · normal execution</small></span></label><button id="preview-button" type="submit">Review refund</button></div>
+          </form>
+          <p id="result" class="result" role="status" aria-live="polite" hidden></p>
+        </section>
+
+        <section id="trace" class="panel trace-panel" aria-labelledby="trace-heading" hidden>
+          <div class="panel-heading"><div><h2 id="trace-heading">Operation trace</h2><p id="trace-ref">Awaiting operation reference</p></div><span id="trace-state" class="pill neutral">Unknown</span></div>
+          <p id="trace-summary" class="trace-summary" role="status"></p>
+          <ol id="trace-events" class="event-list"></ol>
+          <div class="trace-actions"><button id="check-status" type="button" class="secondary">Refresh status</button><button id="resume-confirmation" type="button" hidden>Retry same confirmation</button></div>
+        </section>
+
+        <section class="panel ledger-panel" aria-labelledby="ledger-heading">
+          <div class="panel-heading"><div><h2 id="ledger-heading">Transaction ledger</h2><p>Read-only PostgreSQL records</p></div><button id="refresh-ledger" class="secondary compact" type="button" aria-label="Refresh orders and refunds">↻ Refresh</button></div>
+          <div class="metrics"><div><span>Orders loaded</span><strong id="order-count">—</strong></div><div><span>Delivered</span><strong id="delivered-count">—</strong></div><div><span>Refunds loaded</span><strong id="refund-count">—</strong></div></div>
+          <div class="ledger-controls"><div class="tabs" role="tablist" aria-label="Ledger view"><button role="tab" id="orders-tab" type="button" aria-selected="true" aria-controls="orders-panel">Orders</button><button role="tab" id="refunds-tab" type="button" aria-selected="false" aria-controls="refunds-panel" tabindex="-1">Refunds</button></div><input id="ledger-search" type="search" aria-label="Filter ledger by order or refund details" placeholder="Search records"></div>
+          <div id="orders-panel" role="tabpanel" aria-labelledby="orders-tab" class="table-wrap" tabindex="0">
+            <table><thead><tr><th scope="col">Order / item</th><th scope="col">Tier</th><th scope="col">Shipment</th><th scope="col" class="number">Paid</th><th scope="col">Refund</th></tr></thead><tbody id="orders-body"><tr><td colspan="5" class="empty-cell">Loading orders…</td></tr></tbody></table>
+          </div>
+          <div id="refunds-panel" role="tabpanel" aria-labelledby="refunds-tab" class="table-wrap" tabindex="0" hidden>
+            <table><thead><tr><th scope="col">Refund ID</th><th scope="col">Order</th><th scope="col" class="number">Amount</th><th scope="col">Recorded</th></tr></thead><tbody id="refunds-body"><tr><td colspan="4" class="empty-cell">Loading refunds…</td></tr></tbody></table>
+          </div>
+          <div id="ledger-info" class="ledger-info" role="status">Loading records…</div>
+        </section>
+
+
+      </aside>
+    </div>
+  </main>
+
+  <!-- A native modal traps focus and makes the background inert; only the
+       explicit buttons can submit/cancel the server-issued pending scope. -->
+  <dialog id="quote" aria-labelledby="quote-title" aria-describedby="quote-steps">
+    <div class="dialog-heading"><span class="pill amber">Pending approval</span><h2 id="quote-title">Review simulated refund</h2><p>Confirm only after checking the order, amount and shipment effect.</p></div>
+    <div class="amount-hero"><span>Proposed refund</span><strong id="quote-refund"></strong></div>
+    <dl class="quote-facts"><dt>Order</dt><dd id="quote-order"></dd><dt>Paid amount</dt><dd id="quote-paid"></dd><dt>Restocking fee</dt><dd id="quote-fee"></dd><dt>Shipment</dt><dd id="quote-shipment"></dd><dt>Policy version</dt><dd id="quote-version"></dd><dt>Approval expires</dt><dd id="quote-expiry"></dd></dl>
+    <p id="quote-steps" class="notice"></p><p id="quote-chaos" class="muted"></p><p id="quote-citations" class="quote-citations"></p>
+    <div class="dialog-actions"><button id="discard-button" class="secondary" type="button" autofocus>Cancel quote</button><button id="confirm-button" type="button">Confirm simulated refund</button></div>
+  </dialog>
+</body>
+</html>
