@@ -1,0 +1,34 @@
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.log
+*.db
+*.db-*
+*.sqlite*
+.idea/
+.vscode/
+dist/
+build/
+*.egg-info/
+AntBox_AI_Engineer_Assignment.pdf
+.chroma/
+
+# Frontend deployment artifacts
+node_modules/
+.vercel/
+.next/
+
+# Private project planning and interview preparation (local only)
+/IMPLEMENTATION_ROADMAP.md
+/AGENTS.md
+/docs/*
+!/docs/knowledge-base-guide.md
