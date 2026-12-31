@@ -103,7 +103,9 @@ function App() {
         setTurns(history.turns)
         setEntries(history.entries)
       } catch {
-        say('Saved history unavailable. New requests can still be attempted.', {label:'Failed'})
+        // History is an optional startup read, not a user chat turn. A new
+        // session or temporary outage should leave the welcome screen intact.
+        // Connection/ledger status and subsequent action errors remain visible.
       }
       if (pending) await settle(pending, undefined, true)
     })

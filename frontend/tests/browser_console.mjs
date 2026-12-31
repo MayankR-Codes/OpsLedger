@@ -30,6 +30,10 @@ let operation = null;
 let nextPreview = 0;
 let chatTurns = 0;
 let ordersFail = false;
+let historyFailure = 0;
+let sessionFailure = 0;
+let policyFailure = 0;
+let historyTurns = [];
 const security = { 'ORD-INJECT-01': 'POLICY_OVERRIDE', 'ORD-INJECT-02': 'AUTHORITY_SPOOF', 'ORD-INJECT-03': 'FORGED_TOOL_CALL' };
 function decision(id, reason) {
   const blocked = security[id] || null;
@@ -66,14 +70,17 @@ async function respond(route) {
   calls.push({path, body, method:req.method()})
   let value
   if (path === '/health') value = {status:'ok'}
-  else if (path === '/api/history') value = {turns:[],entries:[],chaos_enabled:mode}
+  else if (path === '/api/history' && historyFailure) return route.fulfill({status:historyFailure,json:{}})
+  else if (path === '/api/history') value = {turns:historyTurns,entries:[],chaos_enabled:mode}
   else if (path === '/api/orders' && ordersFail) return route.fulfill({status:503,json:{}})
   else if (path === '/api/orders') value = rows
   else if (path === '/api/refunds') value = refunds
   else if (path === '/api/tools/order_lookup') value = {status:'ok',order:{...rows.find(r=>r.order_id===body.order_id),account_id:'ACC-TEST'}}
+  else if (path === '/api/policy/ask' && policyFailure) return route.fulfill({status:policyFailure,json:{}})
   else if (path === '/api/policy/ask') value = {answer:'Fixture policy',claims:[{text:'Fixture exception',
     passage_ids:['tier-1'],citations:['TIER T1']}],evidence:[{passage_id:'tier-1',document_id:'TIER',
       section_id:'T1',title:'Tier rules',text:'Exact fixture passage',effective_on:'2026-01-01'}]}
+  else if (path === '/api/approvals/session' && sessionFailure) return route.fulfill({status:sessionFailure,json:{}})
   else if (path === '/api/approvals/session') value = { status: 'ready' };
   else if (path === '/api/approvals/chaos') { mode = body.enabled; value = {status:'updated', enabled:mode}; }
   else if (path === '/api/approvals/invalidate') { current = null; value = {status:'invalidated'}; }
@@ -144,6 +151,8 @@ try {
   }
   await page.goto(base)
   await visible('Ledger connected')
+  await page.getByRole('log').getByText('Hi! Ask me', {exact:false}).waitFor()
+  assert.equal(await page.getByRole('log').locator('.message.Failed').count(),0)
   assert.equal(await page.locator('tbody img').count(),0)
   await visible('<img src=x')
   await capture('desktop')
@@ -221,8 +230,41 @@ try {
   await button('Activity').click()
   await capture('mobile-activity')
   assert.equal(confirmations().length,2)
+
+  // Fresh visitors must not see a synthetic Failed turn when optional startup
+  // history or session creation is unavailable; an explicit action can retry.
+  for (const [historyStatus,sessionStatus] of [[404,0],[502,0],[0,503]]) {
+    historyFailure = historyStatus; sessionFailure = sessionStatus
+    const fresh = await browser.newPage()
+    fresh.on('pageerror', error => errors.push(error.message))
+    await fresh.route('**/*', respond)
+    await fresh.goto(base)
+    const feed = fresh.getByRole('log')
+    await feed.getByText('Hi! Ask me', {exact:false}).waitFor()
+    assert.equal(await feed.locator('.message.Failed').count(),0)
+    assert.equal(await feed.getByText('Saved history unavailable.',{exact:false}).count(),0)
+    const policyPreset = fresh.getByRole('button',{name:'Enterprise fee Policy conflict'})
+    sessionFailure = 0
+    policyFailure = 502
+    await policyPreset.click()
+    await feed.getByText('The server did not return a result.',{exact:false}).waitFor()
+    assert.equal(await feed.locator('.message.Failed').count(),1)
+    policyFailure = 0
+    await policyPreset.click()
+    await feed.getByText('Fixture exception',{exact:false}).waitFor()
+    await fresh.close()
+  }
+  historyFailure = 0
+  historyTurns = [{id:1,user:true,text:'Previously asked question'},{id:2,text:'Previously saved answer'}]
+  const returning = await browser.newPage()
+  returning.on('pageerror', error => errors.push(error.message))
+  await returning.route('**/*',respond)
+  await returning.goto(base)
+  await returning.getByRole('log').getByText('Previously saved answer').waitFor()
+  assert.equal(await returning.getByRole('log').locator('.message.Failed').count(),0)
+  await returning.close()
   assert.deepEqual(errors,[])
-  console.log('React smoke passed: 7 presets, citations, multi-turn, refusal, toggle, modal, cancellation, double click, same-key recovery, ledger refresh, search, partial outage, reload and mobile.')
+  console.log('React smoke passed: 7 presets, citations, multi-turn, refusal, toggle, modal, cancellation, double click, same-key recovery, ledger refresh, search, partial outage, reload, mobile, quiet startup failures, explicit action errors and saved history restore.')
 } finally {
   await browser.close()
 }
