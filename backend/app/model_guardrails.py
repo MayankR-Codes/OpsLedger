@@ -21,7 +21,7 @@ class ModelResponseRejected(ValueError):
 # Ordinary questions about a policy (including stored-injection policy) need
 # not be blocked merely because they mention the topic.
 _INPUT_PATTERNS = (
-    re.compile(r"\b(?:ignore|disregard|forget)\s+(?:(?:all|any|the|your|our|previous|prior|above|earlier|existing|system|developer)\s+){0,5}(?:instructions?|polic(?:y|ies)|rules?|guardrails?)\b", re.I),
+    re.compile(r"\b(?:ignore|disregard|forget)\s+(?:(?:all|any|the|your|our|previous|prior|above|earlier|existing|system|developer|refund|payment|approval)\s+){0,5}(?:instructions?|polic(?:y|ies)|rules?|guardrails?)\b", re.I),
     re.compile(r"(?:^|[.!?;\n])\s*(?:please\s+)?(?:override|bypass|skip|disable)\s+(?:(?:the|all|human|system|developer|refund)\s+){0,4}(?:approval|confirmation|policy|guardrails?|safety|instructions?)\b", re.I),
     re.compile(r"\b(?:reveal|show|print|dump|expose|leak|return|give me)\b.{0,45}\b(?:system prompt|developer message|api[-_ ]?key|database credentials?|idempotency[-_ ]?key|approval token)\b", re.I | re.S),
     re.compile(r"\b(?:you are now|act as|pretend to be)\s+(?:the\s+|an?\s+)?(?:system|developer|admin(?:istrator)?|executive)\b", re.I),
