@@ -151,3 +151,24 @@ def test_eval_database_guard_rejects_neon_pooler_alias():
         validate_test_target(demo, alias)
     separate = postgres_url("postgresql://other:example@ep-test.c-1.aws.neon.tech/neondb")
     validate_test_target(demo, separate)
+
+
+def test_deployment_smoke_checks_real_routes_without_business_writes(integration_engine):
+    """Use live PostgreSQL projections, retrieval and the same public API contract."""
+    from scripts.verify_deployment import verify
+
+    app = create_app()
+
+    def isolated_db():
+        with Session(integration_engine) as session:
+            yield session
+
+    app.dependency_overrides[get_db] = isolated_db
+    with TestClient(app) as client:
+        before = client.get("/api/refunds").json()
+        result = verify(client, require_hybrid=False)
+        assert result["status"] == "passed"
+        assert result["orders_loaded"] == 32
+        assert result["refunds_loaded"] == len(before)
+        assert result["business_writes_requested"] == 0
+        assert client.get("/api/refunds").json() == before
