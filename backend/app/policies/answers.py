@@ -5,7 +5,7 @@ Known rule numbers are rendered directly from the backend policy constants.
 This is a read-only policy Q&A service, not order eligibility or execution.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 import re
 from time import perf_counter
@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.config import get_settings
 from app.model_guardrails import GuardrailBlocked, ModelResponseRejected, check_user_text
 from app.model_runtime import ModelUnavailable, generate_structured, metrics
+from app.policies.contracts import PolicyClaim, PolicyEvidence
 from app.policies.retrieval import Evidence, PolicyIndex, get_policy_index, tokenize
 from app.policies.rules import (
     ADDENDUM_EFFECTIVE, BASE_EFFECTIVE, FREE_RETURN_DAYS, RETURN_WINDOW_DAYS,
@@ -49,6 +50,7 @@ class Candidate:
 class Claim:
     text: str
     sources: tuple[SourceRef, ...]
+    passage_ids: tuple[str, ...] = ()
 
     def inline(self) -> str:
         return f"{self.text} [{'; '.join(ref.inline() for ref in self.sources)}]"
@@ -72,6 +74,25 @@ class PolicyAnswer:
         if self.abstained:
             return "I don't know based on the available policies. This request needs human review."
         return "\n\n".join(claim.inline() for claim in self.claims)
+
+    @property
+    def public_claims(self) -> tuple[PolicyClaim, ...]:
+        """Preserve section labels for existing clients and bind actual chunks."""
+        return tuple(PolicyClaim(text=c.text, citations=tuple(r.inline() for r in c.sources),
+                                 passage_ids=c.passage_ids) for c in self.claims)
+
+    @property
+    def public_evidence(self) -> tuple[PolicyEvidence, ...]:
+        """Publish canonical passage snapshots from this retrieval, without re-querying."""
+        return tuple(PolicyEvidence(
+            passage_id=e.passage.passage_id, document_id=e.passage.source.document_id,
+            section_id=e.passage.source.section_id, title=e.passage.document_title,
+            section_title=e.passage.section_title, subsection=e.passage.subsection,
+            effective_on=e.passage.effective_on.isoformat(), text=e.passage.text,
+            score=round(e.score, 6), reason=e.reason, retrieval_mode=e.retrieval_mode,
+            bm25_rank=e.bm25_rank, vector_rank=e.vector_rank,
+            vector_similarity=e.vector_similarity,
+        ) for e in self.evidence)
 
 
 Selector = Callable[[str, tuple[Candidate, ...]], Selection]
@@ -170,7 +191,7 @@ def validate_selection(selection: Selection, candidates: tuple[Candidate, ...],
         if not candidate or not passage or candidate.evidence_id != selected.evidence_id:
             raise PolicyUnavailable("Unresolved or mismatched evidence ID.")
         if selected.claim_id not in seen:
-            claims.append(Claim(candidate.text, (passage.source,)))
+            claims.append(Claim(candidate.text, (passage.source,), (passage.passage_id,)))
             seen.add(selected.claim_id)
     return tuple(claims)
 
@@ -231,6 +252,10 @@ def _answer_policy(question: str, *, as_of: date | None = None,
     # refund passage cannot justify a gift-card conversion or an invented timeline.
     if re.search(r"\bgift[ -]?cards?\b|\bwarranty\b.*\b(?:charge|cost|price|fee)\b|\b(?:charge|cost|price|fee)\b.*\bwarranty\b|\brefund\b.*\b(?:arrival date|exact date|reach my|arrive|settlement date|how long)\b|\bwhen\b.*\b(?:receive|get|arrive)\b.*\brefund\b|\benterprise\b.*\b(?:subscription|membership|enrollment)\b", question, re.I):
         return abstain("The requested specific policy or timeline is not documented.")
+    # The corpus uses INR paise only. A conversion-fee question must not
+    # accidentally trigger the general refund/restocking-fee rule template.
+    if re.search(r"\b(?:currency\s+(?:conversion|exchange)|exchange\s+rates?|foreign[- ]exchange|forex)\b", question, re.I):
+        return abstain("Currency conversion fees and exchange rates are not documented.")
     if re.search(r"\bORD-[A-Z0-9-]+\b", question, re.I):
         return abstain("This policy endpoint does not verify individual order facts; use the order workflow.")
     evidence: tuple[Evidence, ...] = ()
@@ -242,9 +267,16 @@ def _answer_policy(question: str, *, as_of: date | None = None,
         if not evidence:
             return abstain("No relevant policy passage found.")
         if claims:
-            available = {e.passage.source for e in evidence}
-            if not set(required) <= available:
+            # Deterministic claims use the registry and the canonical summary
+            # at the start of each governing section. Search explicitly adds
+            # these required passages even if a later example ranked higher.
+            # Never substitute a merely same-section hit for the summary.
+            available = {e.passage.passage_id for e in evidence}
+            summaries = {ref: index.first_by_source.get(ref) for ref in required}
+            if any(p is None or p.passage_id not in available for p in summaries.values()):
                 return abstain("Required governing evidence is missing.", evidence)
+            claims = tuple(replace(claim, passage_ids=tuple(
+                summaries[ref].passage_id for ref in claim.sources)) for claim in claims)
             return PolicyAnswer(claims, False, None, evidence, "deterministic_rules")
         candidates = candidates_from(evidence)
         if not candidates:

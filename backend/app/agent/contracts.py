@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import StringConstraints
 
+from app.policies.contracts import PolicyClaim, PolicyEvidence
 from app.services.approval_contracts import ApprovalPreview
 from app.security import NoteSecurityCode
 from app.tools.contracts import OrderId, RefundReason, StrictContract
@@ -40,5 +41,8 @@ class ChatResult(StrictContract):
     preview: ApprovalPreview | None = None
     operation_id: str | None = None
     retrieval_mode: str | None = None
+    # Populated only for policy Q&A. Transaction citations remain rule references.
+    claims: tuple[PolicyClaim, ...] = ()
+    evidence: tuple[PolicyEvidence, ...] = ()
     # Safe category for evaluations/UI, never raw stored instructions.
     note_security_code: NoteSecurityCode | None = None

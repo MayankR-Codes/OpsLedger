@@ -192,7 +192,8 @@ def _chat_turn(db: Session, session_id: str | None, body: ChatInput, *,
             return finish(db, session_id, revision, ChatResult(
                 status="escalated" if answer.abstained else "answer",
                 code="POLICY_ABSTAINED" if answer.abstained else "POLICY_ANSWER",
-                message=answer.answer, state=state, retrieval_mode=answer.retrieval_mode))
+                  message=answer.answer, state=state, retrieval_mode=answer.retrieval_mode,
+                  claims=answer.public_claims, evidence=answer.public_evidence))
         return finish(db, session_id, revision, ChatResult(
             status="clarification", code="NEEDS_REQUEST", message="Please clarify your request.", state=state))
     except SQLAlchemyError:

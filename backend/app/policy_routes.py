@@ -24,17 +24,7 @@ def ask_policy(body: PolicyQuestion) -> dict:
         "escalation_reason": result.escalation_reason,
         "mode": result.mode,
         "retrieval_mode": result.retrieval_mode,
-        "claims": [{"text": claim.text, "citations": [r.inline() for r in claim.sources]}
-                   for claim in result.claims],
-        # Public fictional policy references only; never expose model prompts or credentials.
-        "evidence": [{"passage_id": item.passage.passage_id,
-                      "document_id": item.passage.source.document_id,
-                      "section_id": item.passage.source.section_id,
-                      "title": item.passage.document_title,
-                      "subsection": item.passage.subsection,
-                      "effective_on": item.passage.effective_on.isoformat(),
-                      "score": round(item.score, 6), "reason": item.reason,
-                      "retrieval_mode": item.retrieval_mode, "bm25_rank": item.bm25_rank,
-                      "vector_rank": item.vector_rank, "vector_similarity": item.vector_similarity}
-                     for item in result.evidence],
+        "claims": result.public_claims,
+        # The exact text and IDs let clients open proof for each claim.
+        "evidence": result.public_evidence,
     }

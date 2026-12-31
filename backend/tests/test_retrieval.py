@@ -14,8 +14,9 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 
 from app.main import create_app
-from app.policies.answers import Selection, SelectionItem, answer_policy, gemini_select, rule_claims
-from app.policies.retrieval import MAX_PASSAGE_WORDS, PolicyIndex, get_policy_index
+from app.policies.answers import (Selection, SelectionItem, answer_policy, candidates_from,
+                                  gemini_select, rule_claims, validate_selection)
+from app.policies.retrieval import Evidence, MAX_PASSAGE_WORDS, PolicyIndex, get_policy_index
 from app.policies.rules import SOURCES, PolicyUnavailable
 
 
@@ -61,6 +62,51 @@ def test_enterprise_fee_and_date_exception_are_code_derived_and_cited():
     assert "2026-12-01" in result.answer
     assert "REFUNDS §R2" in result.answer and "TIER §T1" in result.answer and "ADDENDUM §AD1" in result.answer
     assert all(claim.sources for claim in result.claims)
+
+
+def test_refund_claims_link_exact_canonical_summary_chunks():
+    """The fee example needs governing summaries, not arbitrary ranked examples."""
+    index = PolicyIndex(get_policy_index().passages)
+    result = answer_policy("Which restocking fee applies to an Enterprise return versus a standard return?",
+                           as_of=TODAY, index=index)
+    assert not result.abstained
+    assert [c.passage_ids for c in result.claims] == [
+        ("REFUNDS:R2:001", "REFUNDS:R1:001"),
+        ("REFUNDS:R2:001", "TIER:T1:001"),
+        ("REFUNDS:R2:001", "ADDENDUM:AD1:001", "INSPECT:I1:001"),
+    ]
+    evidence = {p.passage_id: p for p in result.public_evidence}
+    assert "days 0 through 14 inclusive have a 0%" in evidence["REFUNDS:R2:001"].text
+    assert "an ENTERPRISE account pays a 0%" in evidence["TIER:T1:001"].text
+    assert "Effective 1 December 2026" in evidence["ADDENDUM:AD1:001"].text
+    for claim in result.public_claims:
+        assert all(evidence[pid].text == index.by_id[pid].text for pid in claim.passage_ids)
+
+
+def test_selected_sentence_keeps_exact_passage_even_with_same_section_hits():
+    """Two hits can share a section label; only the model-selected ID is cited."""
+    passages = [p for p in get_policy_index().passages if p.source == SOURCES["standard_fee"]]
+    evidence = tuple(Evidence(p, 1.0, "ranked") for p in passages)
+    candidates = candidates_from(evidence)
+    selected = next(c for c in candidates if c.evidence_id != passages[0].passage_id)
+    selection = Selection(abstain=False, reason="supported", claims=[
+        SelectionItem(claim_id=selected.claim_id, evidence_id=selected.evidence_id)])
+    claims = validate_selection(selection, candidates, evidence)
+    assert claims[0].text == selected.text
+    assert claims[0].passage_ids == (selected.evidence_id,)
+    assert claims[0].sources == (SOURCES["standard_fee"],)
+
+
+def test_missing_governing_summary_cannot_be_replaced_by_same_section_hit():
+    """A deterministic answer fails closed if the actual summary was lost."""
+    class MissingSummaryIndex(PolicyIndex):
+        def search(self, *args, **kwargs):
+            return tuple(e for e in super().search(*args, **kwargs)
+                         if e.passage.passage_id != "REFUNDS:R2:001")
+
+    index = MissingSummaryIndex(get_policy_index().passages)
+    result = answer_policy("Enterprise restocking fee", as_of=TODAY, index=index)
+    assert result.abstained and result.public_claims == ()
 
 
 @pytest.mark.parametrize("question", ["Can I convert my gift card to cash?", "When will I receive my refund arrival date?", "What is the warranty service charge?"])
@@ -113,6 +159,11 @@ def test_policy_endpoint_read_only_and_validated():
         response = client.post("/api/policy/ask", json={"question": "What is Remote shipping SLA?"})
         assert response.status_code == 200
         assert "REGION §G1" in response.json()["answer"]
+        data = response.json()
+        by_id = {item["passage_id"]: item for item in data["evidence"]}
+        assert data["claims"][-1]["passage_ids"] == ["SHIPPING:S1:001", "REGION:G1:001"]
+        for claim in data["claims"]:
+            assert all(by_id[pid]["text"] for pid in claim["passage_ids"])
         assert client.post("/api/policy/ask", json={"question": "x"}).status_code == 422
         assert client.post("/api/policy/ask", json={"question": "refund fee", "order_id": "ORD-1001"}).status_code == 422
 

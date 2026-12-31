@@ -123,6 +123,23 @@ def test_policy_reuses_cited_answer_without_preview(offline, monkeypatch):
     db.add.assert_not_called()
 
 
+def test_policy_chat_carries_same_claim_to_chunk_links(offline, monkeypatch):
+    """Stub only session/classification; use actual keyword retrieval and rules."""
+    from app.policies.answers import answer_policy
+    from app.policies.retrieval import PolicyIndex, get_policy_index
+    db, _ = offline
+    index = PolicyIndex(get_policy_index().passages)
+    monkeypatch.setattr("app.agent.orchestrator.answer_policy",
+                        lambda question: answer_policy(question, as_of=NOW.date(), index=index))
+    result = turn(db, "sid", "What is the Enterprise restocking fee?", proposal("policy"))
+    assert result.code == "POLICY_ANSWER" and result.preview is None
+    data = result.model_dump(mode="json")
+    assert data["claims"][1]["passage_ids"] == ["REFUNDS:R2:001", "TIER:T1:001"]
+    by_id = {item["passage_id"]: item for item in data["evidence"]}
+    assert "an ENTERPRISE account pays a 0%" in by_id["TIER:T1:001"]["text"]
+    db.add.assert_not_called()
+
+
 def test_http_rejects_executor_fields_and_requires_session():
     app = create_app()
     db = MagicMock(spec=Session)
