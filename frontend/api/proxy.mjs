@@ -3,7 +3,7 @@
  * routes/methods are forwarded; this is not an arbitrary URL proxy. */
 const routes = new Map([
   ['health', 'GET'], ['docs', 'GET'], ['openapi.json', 'GET'],
-  ['api/orders', 'GET'], ['api/refunds', 'GET'], ['api/observability/model', 'GET'],
+  ['api/history', 'GET'], ['api/orders', 'GET'], ['api/refunds', 'GET'], ['api/observability/model', 'GET'],
   ...['api/chat', 'api/policy/ask', 'api/tools/order_lookup', 'api/tools/eligibility_engine',
     ...['session','preview','invalidate','confirm','chaos','status'].map(name => `api/approvals/${name}`)].map(path => [path, 'POST']),
 ]);

@@ -1,0 +1,19 @@
+/* The entire palette is fixed. Lines are decorative separators, never text. */
+:root {
+  --bg: #F3F5F4;
+  --surface: #FFFFFF;
+  --ink: #1C2421;
+  --muted: #5A6661;
+  --line: #D5DCD8;
+  --primary: #1F5C4A;
+  --primary-hover: #174637;
+  --primary-tint: #E4EFEA;
+  --warn: #7A4E00;
+  --warn-tint: #F6E8C6;
+  --danger: #A8322A;
+  --danger-tint: #F8E5E3;
+  font: 400 15px/1.5 "Public Sans", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--bg);
+}
