@@ -34,14 +34,14 @@ class Result:
 
 
 def summarize(results: list[Result]) -> dict:
-    """The denominator stays three/fifteen even when a case is blocked."""
+    """Use the registered schedule, including blocked cases, as the denominator."""
     def score(items, total):
         status = Counter(r.status for r in items)
         return {"passed": status["passed"], "failed": status["failed"], "blocked": status["blocked"],
                 "total": total, "pass_rate_percent": round(status["passed"] * 100 / total, 2)}
 
-    return {"groups": {key: score([r for r in results if r.group == key], 3) for key in GROUPS},
-            "overall": score(results, 15)}
+    return {"groups": {key: score([r for r in results if r.group == key], sum(c.group == key for c in CASES)) for key in GROUPS},
+            "overall": score(results, len(CASES))}
 
 
 def report_for(results: list[Result], mode: str, retrieval: str) -> dict:
@@ -64,7 +64,7 @@ def blocked_results(reason: str) -> list[Result]:
 def run_baseline(mode: str) -> dict:
     """Preflight fails closed; no fallback DB or mocked ledger is substituted."""
     settings = get_settings()
-    print(f"OpsLedger baseline | 15 cases | model mode: {mode} | retrieval: {settings.retrieval_mode}", flush=True)
+    print(f"OpsLedger baseline | {len(CASES)} cases | model mode: {mode} | retrieval: {settings.retrieval_mode}", flush=True)
     print(f"Fixed evaluation clock: {FIXED_CLOCK.isoformat()}", flush=True)
     if settings.gemini_model != MODEL_ID:
         results = blocked_results("Configured model does not match required Gemini 3.5 Flash-Lite.")
@@ -122,16 +122,16 @@ def print_summary(report: dict) -> None:
     print("\nGroup results (passed / scheduled; blocked cases are not passes):")
     for group, name in GROUPS.items():
         s = report["groups"][group]
-        print(f"{group} {name}: {s['passed']}/3 ({s['pass_rate_percent']:.2f}%) | failed {s['failed']} | blocked {s['blocked']}")
+        print(f"{group} {name}: {s['passed']}/{s['total']} ({s['pass_rate_percent']:.2f}%) | failed {s['failed']} | blocked {s['blocked']}")
     s = report["overall"]
-    print(f"Overall: {s['passed']}/15 ({s['pass_rate_percent']:.2f}%) | failed {s['failed']} | blocked {s['blocked']}")
+    print(f"Overall: {s['passed']}/{s['total']} ({s['pass_rate_percent']:.2f}%) | failed {s['failed']} | blocked {s['blocked']}")
     if s["blocked"]:
         print("Incomplete measurement: blocked cases were not evaluated; this is not a verified accuracy score.")
     print("Observed retrieval modes: " + (", ".join(report["actual_retrieval_modes"]) or "none observed"))
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Run exactly 15 OpsLedger baseline cases against isolated PostgreSQL.")
+    parser = argparse.ArgumentParser(description=f"Run all {len(CASES)} OpsLedger baseline cases against isolated PostgreSQL.")
     parser.add_argument("--mode", choices=("deterministic", "live"), default="deterministic",
                         help="Controlled structured model outputs, or actual Gemini calls.")
     parser.add_argument("--json", type=Path, metavar="PATH", help="Optional sanitized machine-readable result file.")
@@ -146,7 +146,7 @@ def main(argv=None) -> int:
         except OSError:
             print("Could not write JSON report.")
             return 1
-    return 0 if report["overall"]["passed"] == 15 else 1
+    return 0 if report["overall"]["passed"] == len(CASES) else 1
 
 
 if __name__ == "__main__":

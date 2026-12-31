@@ -32,3 +32,4 @@ node_modules/
 /AGENTS.md
 /docs/*
 !/docs/knowledge-base-guide.md
+!/docs/evals-35.json

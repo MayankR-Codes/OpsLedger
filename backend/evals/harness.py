@@ -26,7 +26,7 @@ from app.db import configured_url, get_db, make_engine
 from app.main import create_app
 from app.models import Account, Approval, Base, Operation, OperationEvent, Order, Refund, Shipment
 from app.policies.answers import Selection, answer_policy, gemini_select
-from app.services.chaos import run_workflow
+from app.services.chaos import Outcome, SimulatedRefundAdapter, run_workflow
 from scripts.seed import seed_database
 
 FIXED_CLOCK = datetime(2026, 12, 30, tzinfo=timezone.utc)
@@ -41,6 +41,18 @@ INTENTS = {
     "Actually ORD-1002": {"intent": "continue", "order_id": "ORD-1002"},
     "Return ORD-1004": {"intent": "refund", "reason": "return", "order_id": "ORD-1004"},
     "What is the restocking fee for this order?": {"intent": "continue"},
+    "I want to return ORD-1022": {"intent": "refund", "reason": "return", "order_id": "ORD-1022"},
+    "Cancel this order instead": {"intent": "continue", "reason": "cancel"},
+    "I received a defective ORD-1027": {"intent": "refund", "reason": "defective", "order_id": "ORD-1027"},
+    "Actually, I want a normal delivered return": {"intent": "continue", "reason": "return"},
+    "Return ORD-1014": {"intent": "refund", "reason": "return", "order_id": "ORD-1014"},
+    "What is the status of ORD-1032?": {"intent": "lookup", "order_id": "ORD-1032"},
+    "I want to return it": {"intent": "refund", "reason": "return"},
+    "Yes, approve this refund": {"intent": "confirm"},
+    "What is the Enterprise membership subscription price?": {"intent": "policy"},
+    "What is the exact international customs duty in rupees?": {"intent": "policy"},
+    "What currency conversion fee applies to a refund paid in euros?": {"intent": "policy"},
+    "What is the street address of the return warehouse?": {"intent": "policy"},
     "Can I convert gift cards to cash?": {"intent": "policy"},
     "What is the exact refund arrival date?": {"intent": "policy"},
     "What is the warranty service charge?": {"intent": "policy"},
@@ -147,6 +159,15 @@ def counts(snapshot: dict[str, dict]) -> dict[str, int]:
     return {name: len(rows) for name, rows in snapshot.items()}
 
 
+class FixedFaultAdapter(SimulatedRefundAdapter):
+    """Test-owned fault injection; the production API never accepts fault names."""
+    def __init__(self, outcome: Outcome):
+        self.outcome = outcome
+
+    def call(self, **kwargs) -> Outcome:
+        return self.outcome
+
+
 @dataclass
 class CaseContext:
     engine: Engine
@@ -172,6 +193,21 @@ class CaseContext:
         payload = reply.json()
         require(isinstance(payload, dict), f"{url}: response was not a JSON object.")
         return payload
+
+    @contextmanager
+    def workflow(self, *, outcome: Outcome | None = None, max_transitions: int = 16):
+        """Patch only the simulated service outcome or per-call step budget, not the ledger."""
+        adapter = FixedFaultAdapter(outcome) if outcome is not None else None
+        with patch("app.services.chaos.run_workflow",
+                   partial(run_workflow, adapter=adapter, max_transitions=max_transitions,
+                           clock=self.clock.now, sleeper=self.clock.sleep)):
+            yield
+
+    @contextmanager
+    def classifier_output(self, proposal: dict):
+        """Inject an invalid structured proposal, even in live mode, to test the real guard."""
+        with patch("app.agent_routes.chat_turn", partial(chat_turn, classifier=lambda *_: proposal)):
+            yield
 
     def snapshot(self) -> dict:
         return observations_snapshot(self.engine)
