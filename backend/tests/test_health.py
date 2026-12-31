@@ -21,3 +21,13 @@ def test_records_are_read_only_and_confirmation_is_separate():
         assert set(paths[path]) == {"get"}
     assert "post" in paths["/api/approvals/confirm"]
     assert "/api/tools/refund_executor" not in paths
+
+
+def test_production_lifespan_warms_retrieval_once_before_health(monkeypatch):
+    calls = []
+    monkeypatch.setattr("app.main.warm_policy_index", lambda: calls.append("warm"))
+    with TestClient(create_app(warm_retrieval=True)) as client:
+        assert calls == ["warm"]
+        assert client.get("/health").status_code == 200
+        assert client.get("/health").status_code == 200
+    assert calls == ["warm"]

@@ -50,14 +50,43 @@ def index_path() -> Path:
     return path if path.is_absolute() else ROOT_DIR / path
 
 
+def embedding_path() -> Path:
+    """Bundle weights beside the deployed index rather than in a build user's cache."""
+    return index_path() / "minilm-model"
+
+
+def embedding_available() -> bool:
+    target = embedding_path()
+    try:
+        return ((target / "opsledger-model-id.txt").read_text(encoding="utf-8") == MODEL_ID
+                and (target / "modules.json").is_file()
+                and (target / "config.json").is_file()
+                and ((target / "model.safetensors").is_file() or (target / "pytorch_model.bin").is_file()))
+    except OSError:
+        return False
+
+
 @lru_cache(maxsize=2)
 def load_embedding_model(local_only: bool):
-    """Load the specified model on CPU; download only in explicit build command."""
+    """Build saves a self-contained model; runtime never searches remote or home caches."""
+    bundled = embedding_available()
+    if local_only and not bundled:
+        # Fail fast before importing torch/transformers, which can be very slow
+        # on a small hosted instance when the build artifact is absent.
+        raise VectorIndexUnavailable("Bundled MiniLM model is missing; build the index.")
     from sentence_transformers import SentenceTransformer
 
-    model = SentenceTransformer(MODEL_ID, device="cpu", trust_remote_code=False, local_files_only=local_only)
+    target = embedding_path()
+    model = SentenceTransformer(str(target) if bundled else MODEL_ID, device="cpu",
+                                trust_remote_code=False, local_files_only=bundled or local_only)
     if model.get_sentence_embedding_dimension() != DIMENSION:
         raise VectorIndexUnavailable("Unexpected embedding dimension.")
+    if not bundled:
+        # Explicit build only. Write the identity marker last so a partial save
+        # cannot be mistaken for a complete deployable model directory.
+        target.mkdir(parents=True, exist_ok=True)
+        model.save(str(target))
+        (target / "opsledger-model-id.txt").write_text(MODEL_ID, encoding="utf-8")
     return model
 
 
@@ -172,6 +201,8 @@ class ChromaVectorIndex:
         target = path or index_path()
         if not target.is_dir():
             raise VectorIndexUnavailable("Chroma index has not been built.")
+        if encoder is None and not embedding_available():
+            raise VectorIndexUnavailable("Bundled MiniLM model is missing; build the index.")
         fingerprint = corpus_fingerprint(passages)
         self.client = _client(target)
         self.collection = self.client.get_collection(_collection_name(fingerprint), embedding_function=None)

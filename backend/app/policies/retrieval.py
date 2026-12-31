@@ -150,6 +150,7 @@ class PolicyIndex:
         self.retrieval_mode = retrieval_mode
         self._vector_search = vector_search  # dependency injection for offline tests
         self._vector_index = None
+        self._vector_failed = False
         self.first_by_source: dict[SourceRef, Passage] = {}
         for passage in passages:
             self.first_by_source.setdefault(passage.source, passage)
@@ -175,7 +176,9 @@ class PolicyIndex:
         vector_hits: tuple[VectorHit, ...] = ()
         actual_mode = "keyword"
         search_limit = min(len(self.passages), max(top_k * 3, 15))
-        if self.retrieval_mode == "hybrid":
+        if self.retrieval_mode == "hybrid" and self._vector_failed:
+            actual_mode = "keyword_fallback"
+        elif self.retrieval_mode == "hybrid":
             try:
                 if self._vector_search is not None:
                     vector_hits = self._vector_search(question, as_of, search_limit)
@@ -190,6 +193,9 @@ class PolicyIndex:
                 actual_mode = "hybrid"
             except Exception:
                 # Missing optional dependencies/index/model must not break mandatory keyword RAG.
+                # Do not repeat an expensive failed initialization on every request.
+                # The next worker restart will try the vector channel again.
+                self._vector_failed = True
                 actual_mode = "keyword_fallback"
         vector_ids = list(dict.fromkeys(hit.passage_id for hit in vector_hits))
         vector_ranks = {pid: i for i, pid in enumerate(vector_ids, start=1)}

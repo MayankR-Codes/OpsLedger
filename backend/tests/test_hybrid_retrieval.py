@@ -66,13 +66,34 @@ def test_canonical_source_and_effective_date_filter_vector_results():
 
 
 def test_hybrid_failure_returns_same_lexical_result_and_real_mode():
+    calls = []
     def unavailable(*_):
+        calls.append(1)
         raise VectorIndexUnavailable("Unavailable")
     question = "Remote region shipping SLA"
     baseline = PolicyIndex(passages()).search(question, as_of=TODAY)
-    result = PolicyIndex(passages(), retrieval_mode="hybrid", vector_search=unavailable).search(question, as_of=TODAY)
+    index = PolicyIndex(passages(), retrieval_mode="hybrid", vector_search=unavailable)
+    result = index.search(question, as_of=TODAY)
     assert [e.passage.passage_id for e in result] == [e.passage.passage_id for e in baseline]
     assert all(e.retrieval_mode == "keyword_fallback" for e in result)
+    assert index.search(question, as_of=TODAY) == result
+    assert len(calls) == 1  # repeated policy reads do not retry a broken vector runtime
+
+
+def test_missing_model_bundle_fails_before_runtime_import(tmp_path, monkeypatch):
+    from app.policies import vector_index as vector
+    monkeypatch.setattr(vector, "index_path", lambda: tmp_path)
+    vector.load_embedding_model.cache_clear()
+    try:
+        with pytest.raises(VectorIndexUnavailable, match="Bundled MiniLM"):
+            vector.load_embedding_model(True)
+        # Even an existing Chroma directory must not trigger an expensive
+        # native client or transformer load when its model artifact is absent.
+        monkeypatch.setattr(vector, "_client", lambda *_: pytest.fail("Chroma opened before bundle check"))
+        with pytest.raises(VectorIndexUnavailable, match="Bundled MiniLM"):
+            ChromaVectorIndex(passages())
+    finally:
+        vector.load_embedding_model.cache_clear()
 
 
 def test_corpus_fingerprint_changes_when_passage_content_changes():
@@ -115,8 +136,8 @@ def test_real_cached_minilm_embedding_dimension_and_normalization():
     try:
         result = encode_texts(["Enterprise account fee waiver", "Corporate account restocking charge exemption",
                                "Weather forecast for a mountain village"], local_only=True)
-    except (OSError, FileNotFoundError):
-        pytest.skip("MiniLM model is not cached; run the explicit index build.")
+    except (OSError, FileNotFoundError, VectorIndexUnavailable):
+        pytest.skip("MiniLM bundle is unavailable; run the explicit index build.")
     assert len(result) == 3 and all(len(v) == DIMENSION for v in result)
     assert all(math.sqrt(sum(x * x for x in v)) == pytest.approx(1.0, abs=1e-5) for v in result)
     score = lambda a, b: sum(x * y for x, y in zip(a, b))
