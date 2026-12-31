@@ -139,3 +139,12 @@ def test_public_api_excludes_notes_and_keys(integration_engine):
         assert all("idempotency_key" not in row for row in refunds.json())
         assert len(client.get("/api/orders?limit=2").json()) == 2
         assert client.post("/api/refunds", json={}).status_code == 405
+
+
+def test_eval_database_guard_rejects_neon_pooler_alias():
+    demo = postgres_url("postgresql://demo:example@ep-example-pooler.c-1.aws.neon.tech/neondb")
+    alias = postgres_url("postgresql://other:example@ep-example.c-1.aws.neon.tech/neondb")
+    with pytest.raises(ValueError, match="different database"):
+        validate_test_target(demo, alias)
+    separate = postgres_url("postgresql://other:example@ep-test.c-1.aws.neon.tech/neondb")
+    validate_test_target(demo, separate)

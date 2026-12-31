@@ -31,11 +31,14 @@ def postgres_url(raw: str) -> URL:
 
 def database_identity(url: URL) -> tuple[str, int, str]:
     """Ignore username, password and SSL options when comparing database targets."""
-    return ((url.host or "localhost").lower(), url.port or 5432, url.database or "")
+    host = (url.host or "localhost").lower().rstrip(".")
+    if host.endswith(".neon.tech"):
+        host = host.replace("-pooler.", ".", 1)
+    return (host, url.port or 5432, url.database or "")
 
 
 def validate_test_target(main: URL, test: URL) -> None:
-    # Tests also use a randomly named schema; even aliasing the same server is safe.
+    # Reject the same database even via Neon's direct and pooled host aliases.
     if database_identity(main) == database_identity(test):
         raise ValueError("TEST_DATABASE_URL must identify a different database from DATABASE_URL.")
 
