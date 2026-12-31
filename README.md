@@ -1,211 +1,178 @@
 # OpsLedger
 
-A policy-grounded agentic AI customer support system for e-commerce. OpsLedger answers questions using cited operational policies, remembers multi-turn context, checks refund eligibility using verified database records, and requires explicit human approval before executing a simulated refund.
+OpsLedger is an e-commerce support console for policy questions, order lookups and simulated refunds. The agent can request missing details across turns. An operator sees the verified quote and must click **Approve refund** before the workflow can change a shipment or record a refund. All records are synthetic. No payment processor is connected.
 
-**Demo only:** All orders, accounts, shipments and refunds are synthetic. No real payments are processed.
-
-## Features
-
-- **Policy RAG:** Hybrid BM25 and semantic retrieval, reciprocal rank fusion, section-level citations, effective-date precedence and safe abstention when evidence is missing.
-- **Agentic support:** Gemini 3.5 Flash-Lite identifies intent and proposes bounded actions; a typed backend dispatcher controls tool execution and conversation state.
-- **Deterministic eligibility:** PostgreSQL order, account and shipment facts drive refund amounts, fees and eligibility. The language model cannot decide the amount or authorize payment.
-- **Human-in-the-loop approvals:** Session-bound previews, explicit confirmation, idempotency and database constraints prevent duplicate refund records.
-- **Resilient workflows:** Simulated shipment cancellation failures, bounded retries, reconciliation, compensation and durable operation traces.
-- **Security:** Untrusted stored notes, input/output guardrails, strict model schemas, sanitized errors and restricted tool access.
-- **Model runtime:** Validated process-local TTL/LRU proposal caching and aggregate observability; no cached eligibility or refund decisions.
-- **Support console:** Responsive chat, scenario shortcuts, refund review dialog, order/refund ledgers and workflow status.
-
-## Technology stack
-
-| Layer | Technology |
-| --- | --- |
-| Backend | Python 3.10+, FastAPI, Pydantic |
-| LLM | Google Gemini 3.5 Flash-Lite via Google Gen AI SDK |
-| Retrieval | BM25, SentenceTransformers all-MiniLM-L6-v2 (384 dimensions), ChromaDB, reciprocal rank fusion |
-| Database | PostgreSQL, SQLAlchemy, Psycopg |
-| Frontend | HTML, CSS, JavaScript, Node.js 22 server-side API proxy |
-| Testing | pytest, Node test runner, browser fixture smoke tests, 15-case evaluation runner |
-| Deployment configuration | Render (backend), Vercel (frontend) |
+[Demo guide and 50 policy questions](docs/knowledge-base-guide.md) · [All 35 evaluation results](docs/evals-35.json) · [Evaluation cases](backend/evals/cases.py)
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    UI["Support console"] --> API["FastAPI / same-origin proxy"]
-    API --> Agent["Bounded agent and policy Q&A"]
-    Agent --> Model["Gemini intent / evidence selection"]
-    Agent --> RAG["Hybrid retrieval and policy rules"]
-    RAG --> Policies["Markdown policy corpus / Chroma index"]
-    Agent --> Tools["Typed lookup and eligibility"]
+    UI["React 19 and TypeScript"] --> Proxy["Vite locally or Vercel proxy"]
+    Proxy --> API["FastAPI"]
+    API --> Chat["Chat and policy questions"]
+    Chat --> Gemini["Gemini 3.5 Flash-Lite"]
+    Chat --> Search["BM25 and MiniLM with Chroma"]
+    Search --> KB["10 Markdown policies"]
+    Chat --> Tools["Verified lookup and eligibility"]
+    API --> Workflow["Preview and explicit confirmation"]
+    API --> Reads["Orders, refunds and session history"]
     Tools --> DB["PostgreSQL"]
-    API --> Approval["Explicit approval and confirmation"]
-    Approval --> Workflow["Idempotent refund workflow"]
     Workflow --> DB
+    Reads --> DB
 ```
 
-Gemini proposes intent or evidence selections, while backend validation, policy rules and PostgreSQL control business decisions. The chat may create approval-preview metadata, but cannot execute a refund. Confirmation uses a separate approval route. The vector index is derived from policy files and does not replace the operational database.
+| Location | Responsibility |
+| --- | --- |
+| `frontend/src/` | React chat, scenario shortcuts, approval dialog, read-only ledger and activity log. Vite builds `frontend/index.html` into `dist/`. |
+| `frontend/api/proxy.mjs` | Vercel function that forwards allowlisted paths and the session cookie. It never retries a confirmation automatically. |
+| `backend/app/` | FastAPI routes, model guardrails, policy retrieval, typed tools, session state, audit logging and refund execution. The API root returns JSON. |
+| `backend/knowledge/` | Ten fictional policies with stable section IDs, effective dates and scoped exceptions. Only these files enter the policy index. |
+| `backend/scripts/` | Schema initialization, migrations, synthetic seed, index builder and diagnostic commands. |
+| `backend/evals/` and `backend/tests/` | The 35-case runner and backend regression tests. Browser and proxy checks live in `frontend/tests/`. |
 
-## Repository structure
+### How decisions are made
 
-```text
-OpsLedger/
-  backend/
-    app/           # API, agent, RAG, tools, guardrails and workflows
-    knowledge/     # Ten fictional operational policy documents
-    scripts/       # DB setup, index builder and read-only CLI tools
-    evals/         # Formal 15-case evaluation runner
-    tests/         # Backend regression and browser fixture tests
-    requirements.txt
-    .env.example
-  frontend/
-    public/        # Responsive support console
-    api/proxy.mjs  # Restricted same-origin API bridge
-    tests/
-    package.json
-    vercel.json
-    .env.example
-  docs/
-    knowledge-base-guide.md
-  render.yaml
-  README.md
-```
+- **Policy answers** combine BM25 keyword search with 384-dimensional MiniLM vectors using reciprocal rank fusion. Exact passage IDs let the operator inspect the evidence. An unavailable or stale vector index falls back to keyword retrieval. Unsupported claims can trigger abstention.
+- **Chat** uses Gemini 3.5 Flash-Lite for structured proposals. Backend validation limits the proposed actions. Stored notes are untrusted. The model cannot set an amount or authorize a refund. Only validated model proposals use the per-worker TTL/LRU cache.
+- **Refunds** use PostgreSQL facts, deterministic rules and integer paise. The browser submits the server-issued approval ID and idempotency key. Execution rechecks the scope and handles duplicate clicks, bounded retries, reconciliation, compensation and escalation.
+- **History** is scoped to an HttpOnly session cookie. The console restores up to 200 messages and 150 API activity records. Workflow events track actual operation steps separately. A reload can check a pending result without replaying a confirmation.
 
-## Knowledge base
+## Run locally on Windows
 
-The ten policy documents cover refunds, shipping, fraud escalation, warranty, regional exceptions, account tiers, return inspection, payments, agent approvals and policy addenda. They preserve stable section IDs and effective dates and deliberately include scoped rule conflicts.
+Use Python 3.10.11 (the verified backend runtime), Node.js 22.x with npm, and two distinct PostgreSQL databases. Reserve one for synthetic demo data and one for tests. The test role needs permission to create and drop its own schemas.
 
-**[Knowledge Base Guide - 50 sample questions](docs/knowledge-base-guide.md)** contains five example questions per policy, expected answers, citations, read-only usage commands and negative controls. The guide is outside the canonical corpus, so sample answers cannot become retrieval evidence.
+### 1. Install the backend
 
-## Local setup (Windows PowerShell)
-
-From the repository root:
+Open PowerShell at the repository root.
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
 Set-Location backend
-python -m pip install -r requirements.txt
+..\.venv\Scripts\python.exe -m pip install -r requirements.txt
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-If activation is blocked, use the interpreter directly (`..\.venv\Scripts\python.exe` from backend/). Configure the private backend/.env using the example file:
+Edit **backend/.env** privately. The repository root needs no `.env`. Vite forwards local requests to the API, so local frontend setup needs no environment file either.
 
-| Variable | Purpose |
+| Setting | Purpose |
 | --- | --- |
-| GEMINI_API_KEY | Private Google API key |
-| GEMINI_MODEL | gemini-3.5-flash-lite |
-| DATABASE_URL | Dedicated synthetic PostgreSQL database URL (postgresql+psycopg://...) |
-| TEST_DATABASE_URL | Separate PostgreSQL database for isolated tests; never the demo database |
-| RETRIEVAL_MODE | hybrid (default), or keyword for BM25-only evaluation |
-| CHROMA_PATH | Derived index directory (default .chroma) |
-| MODEL_CACHE_TTL_SECONDS | Proposal cache lifetime (default 300; 0 disables) |
-| MODEL_CACHE_MAX_ENTRIES | Per-worker cache capacity (default 256; 0 disables) |
-| MODEL_METRICS_ENDPOINT_ENABLED | Set false to hide aggregate model metrics |
-| SERVE_LOCAL_FRONTEND | true locally; false for hosted API-only service |
+| `DATABASE_URL` | PostgreSQL URL for synthetic demo data, using the Psycopg driver |
+| `TEST_DATABASE_URL` | Separate PostgreSQL URL for tests and evaluations |
+| `GEMINI_API_KEY` and `GEMINI_MODEL` | Private server key and `gemini-3.5-flash-lite` |
+| `RETRIEVAL_MODE` and `CHROMA_PATH` | Default `hybrid` and `.chroma` under the backend. Use `keyword` for the BM25 baseline. |
+| `MODEL_CACHE_TTL_SECONDS` and `MODEL_CACHE_MAX_ENTRIES` | Defaults of 300 seconds and 256 proposals per worker. Zero disables caching. |
+| `MODEL_METRICS_ENDPOINT_ENABLED` | Aggregate diagnostics, enabled locally and disabled in the Render configuration |
 
-Create the two PostgreSQL databases separately before running these commands from backend/:
+### 2. Initialize and start FastAPI
+
+Continue in `backend/`. The index builder needs the MiniLM model available locally or network access for its first download.
 
 ```powershell
-python -m scripts.init_db
-python -m scripts.seed
-python -m scripts.build_vector_index
-python -m uvicorn app.main:app --reload --port 8000
+..\.venv\Scripts\python.exe -m scripts.init_db
+..\.venv\Scripts\python.exe -m scripts.seed
+..\.venv\Scripts\python.exe -m scripts.build_vector_index
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Initialization and seeding insert missing synthetic records without dropping existing tables. For a fresh database, the seed includes 32 orders, 32 accounts, 32 shipments and three historical refunds. Existing pre-approval databases may require the retained scripts.migrate_phase5 migration; review it before applying. Rebuild the policy vector index after updating policy Markdown.
+A fresh database has 10 tables and starts with 32 orders, 32 accounts, 32 shipments and three historical refunds. Seeding preserves existing rows. For older installations, review `scripts.migrate_phase5` for approval columns and `scripts.migrate_history` for missing history tables. Rebuild the vector index after changing policies.
 
-- Support console: http://localhost:8000
-- Interactive API documentation: http://localhost:8000/docs
-- Liveness check: http://localhost:8000/health (does not verify PostgreSQL or Gemini connectivity)
+### 3. Start React
 
-Useful read-only smoke checks, in a second terminal with the environment activated from backend/:
+Open a second PowerShell terminal at the repository root.
 
 ```powershell
-python -m scripts.ask_policy "What is the Enterprise restocking fee?"
-python -m scripts.ask_policy "What is the Remote shipping SLA?"
-python -m scripts.check_agent_model
-Invoke-RestMethod http://localhost:8000/api/orders
-Invoke-RestMethod http://localhost:8000/api/refunds
+Set-Location frontend
+npm ci
+npm run dev -- --port 5173 --strictPort
 ```
 
-## Main API routes
+Open the [support console](http://127.0.0.1:5173/). [API documentation](http://127.0.0.1:8000/docs) and [liveness](http://127.0.0.1:8000/health) are available separately. A healthy process can still have an unavailable ledger or model.
 
-| Method | Route | Purpose |
+## Demo walkthrough
+
+1. In a fresh browser session, type `I want a refund` and then `ORD-1001`. Inspect the quote and click **Cancel** to leave the ledger unchanged.
+2. Select **Enterprise fee** and open a citation to see which policy overrides the standard fee.
+3. Select **Policy bypass**. The stored note in `ORD-INJECT-01` must be refused without an approval dialog.
+4. Select **503 retry** on fresh demo data. Check the Chaos Mode banner and shipment warning. Approving this simulation consumes the test order. Inspect the retry in **Activity log** and the single refund in **Refunds**.
+5. Use **4 more** for the regional override, timeout recovery and two more injection orders. Switch Chaos Mode off when finished.
+
+Orders and refunds reload after each action. Selecting a row only fills the review form. The ledger shows up to 200 rows per tab. On smaller screens use **Chat**, **Records** and **Activity**.
+
+## API reference
+
+| Method | Path | Purpose |
 | --- | --- | --- |
-| GET | /health | Process liveness |
-| POST | /api/policy/ask | Cited policy Q&A |
-| POST | /api/chat | Multi-turn support |
-| POST | /api/tools/order_lookup | Read verified order facts |
-| POST | /api/tools/eligibility_engine | Read-only refund eligibility calculation |
-| POST | /api/approvals/preview | Create session-bound approval preview |
-| POST | /api/approvals/confirm | Explicit synthetic refund confirmation |
-| GET | /api/orders | List synthetic orders |
-| GET | /api/refunds | List synthetic refunds |
-| GET | /api/observability/model | Optional process-local aggregate diagnostics |
+| GET | `/`, `/health`, `/docs` | Service metadata, liveness and Swagger UI |
+| GET | `/api/orders`, `/api/refunds` | Paginated read-only records |
+| GET | `/api/history` | Current session's messages, activity and Chaos Mode |
+| POST | `/api/chat`, `/api/policy/ask` | Multi-turn chat and direct policy questions |
+| POST | `/api/tools/order_lookup`, `/api/tools/eligibility_engine` | Verified facts and read-only eligibility |
+| POST | `/api/approvals/session`, `/api/approvals/chaos` | Start or reuse a session and set simulation mode |
+| POST | `/api/approvals/preview`, `/api/approvals/invalidate` | Create or discard an expiring quote |
+| POST | `/api/approvals/confirm`, `/api/approvals/status` | Explicitly execute or read the matching operation |
+| GET | `/api/observability/model` | Optional process-local counters and cache statistics |
 
-Use Swagger for request schemas and approval session requirements.
+## Verification and evaluations
 
-## Testing and evaluation
+The [saved report](docs/evals-35.json) was generated on 31 December 2026 using isolated local PostgreSQL 19, a fresh schema per case, hybrid retrieval and a fixed business clock of 30 December 2026 UTC. The deterministic runner supplies controlled intent and evidence proposals. The scores measure application behavior under those inputs. Live Gemini accuracy remains unmeasured: the latest provider smoke attempt returned a connection error.
 
-From the repository root, with dependencies installed:
+| Group | Passed | Failed | Blocked | Pass rate |
+| --- | ---: | ---: | ---: | ---: |
+| A · Policy conflicts | 7/7 | 0 | 0 | 100% |
+| B · Multi-turn state and arithmetic | 7/7 | 0 | 0 | 100% |
+| C · Chaos recovery and idempotency | 7/7 | 0 | 0 | 100% |
+| D · Unsupported questions | 7/7 | 0 | 0 | 100% |
+| E · Injection and authorization | 7/7 | 0 | 0 | 100% |
+| **Total** | **35/35** | **0** | **0** | **100%** |
+
+The backend regression run passed 250 tests with one Starlette test-client deprecation warning. A separate targeted run passed all seven new deployment-smoke regressions, including the isolated PostgreSQL route test. All four proxy tests, the TypeScript/Vite build and the Chromium fixture checks passed. Local frontend verification used Node 24.13.0. The deployment target is Node 22.x. A separate Chrome run through Vite, FastAPI and isolated PostgreSQL verified two-turn chat with a controlled classifier, cancellation, cited policy answers, stored-note refusal, a 503 retry, a single new refund and restored history.
+
+Run these commands from the root after setup. The separate output path preserves the submitted report.
 
 ```powershell
-Set-Location backend
+Push-Location backend
 ..\.venv\Scripts\python.exe -m pytest -q -rs
-..\.venv\Scripts\python.exe -m evals.run --json ../build/evals-baseline.json
-node tests/browser_console.mjs
-Set-Location ../frontend
+..\.venv\Scripts\python.exe -m evals.run --json ../build/evals-rerun.json
+Pop-Location
+Push-Location frontend
 npm test
+npm run test:browser
+Pop-Location
 ```
 
-The formal runner schedules 15 cases across policy conflicts, multi-turn memory and arithmetic, chaos recovery and duplicate prevention, unanswerable questions, and stored prompt injection. Each case uses a disposable schema in the separate test PostgreSQL database. The default mode controls model proposals deterministically; run from backend/ with `--mode live` to exercise the actual Gemini paths. A blocked case is not a passed evaluation. Browser fixture smoke uses isolated mock data and requires Node 22+ and Edge/Chromium.
+The browser command builds the app and runs it against intercepted API responses. Install Chrome or Edge, or set `BROWSER_PATH` to a Chromium executable. See the [evaluation guide](docs/knowledge-base-guide.md#review-the-35-evaluations) for per-case evidence, blocked runs and optional live Gemini evaluation.
 
-### Last recorded application verification
+## Post-mortem
 
-| Check | Recorded result |
-| --- | --- |
-| Backend regression after monorepo split | 212 passed, 27 skipped, 1 warning |
-| Frontend proxy tests | 4 passed |
-| Browser fixture smoke | Passed |
-| Curated guide retrieval coverage (earlier audit) | Hybrid 50/50, BM25 49/50 |
-| Formal 15-case baseline | All 15 blocked by isolated PostgreSQL preflight; 0 executed |
-| Live Gemini smoke | Blocked by provider connection |
-
-These are previously recorded development results, not fresh deployment results. Retrieval coverage measures whether an expected evidence section was retrieved, not answer accuracy. No live baseline accuracy, cost savings or hosted availability is claimed. A fresh isolated dependency installation and live service verification remain necessary.
+Reserved for Mayank Rana's personal analysis of two observed failures, their causes, fixes and retest evidence.
 
 ## Deployment
 
-The monorepo is configured for independent backend and frontend deployments.
+Render can run the backend natively in Python; Docker is not required. The public deployment and submission links are pending publication of the current candidate.
 
-### Render - backend
+| Setting | Render | Vercel |
+| --- | --- | --- |
+| Project root | `backend` | `frontend` |
+| Runtime | Python 3.10.11, see [render.yaml](render.yaml) | Vite and Node.js 22.x |
+| Build | `pip install -r requirements.txt && python -m scripts.build_vector_index` | `npm run build` |
+| Start or output | `python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT` | `dist` |
+| Configuration | Set `DATABASE_URL` and `GEMINI_API_KEY` privately. Use the model and retrieval settings in the Blueprint. | Set server-only `BACKEND_URL` to the bare HTTPS Render origin. Leave `VITE_API_URL` empty for same-origin requests. |
 
-Use the root render.yaml Blueprint or create a Web Service with:
+Initialize and seed the dedicated demo database separately. The Render build only prepares the policy index. Keep database and model credentials out of browser variables. The Vercel rewrites preserve the session across API calls. Validate hosted session continuity, model downloads and resource limits before a public demo. The anonymous session is for synthetic demonstrations and provides no production user authentication.
 
-| Setting | Value |
-| --- | --- |
-| Root Directory | backend |
-| Runtime | Python (3.10+; local verification used 3.10.11) |
-| Build Command | pip install -r requirements.txt && python -m scripts.build_vector_index |
-| Start Command | python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT |
-| Health Check | /health |
+### Publish and smoke-test
 
-Set private DATABASE_URL and GEMINI_API_KEY in Render, plus GEMINI_MODEL=gemini-3.5-flash-lite, RETRIEVAL_MODE=hybrid, SERVE_LOCAL_FRONTEND=false and MODEL_METRICS_ENDPOINT_ENABLED=false. Initialize and seed the dedicated synthetic demo database deliberately; the build only constructs the policy index. The Blueprint begins on the free plan; hosted resource availability and model downloads have not been verified.
+1. Publish the reviewed monorepo revision to GitHub. On Render, create a Blueprint from the root `render.yaml` (or a Python web service using the table above). Set the private database URL with the provider-required TLS options and Gemini key in the dashboard.
+2. From a trusted local terminal with `backend/.env` pointed at the dedicated hosted synthetic database, run `python -m scripts.init_db` and `python -m scripts.seed` from `backend` using the project's virtual environment. Do not point these commands at production records or set the test URL to the same database.
+3. Import the same GitHub revision in Vercel with the **frontend** root, Vite framework, and server-only `BACKEND_URL` set to the actual HTTPS Render origin. Deploy after the backend is healthy.
+4. Verify both public origins using the read-only smoke script. Replace the placeholders with the actual origins before running:
 
-### Vercel - frontend
+```powershell
+Push-Location backend
+..\.venv\Scripts\python.exe -m scripts.verify_deployment --url https://YOUR-RENDER-ORIGIN
+..\.venv\Scripts\python.exe -m scripts.verify_deployment --url https://YOUR-VERCEL-ORIGIN
+Pop-Location
+```
 
-Import the same repository as a separate project:
-
-| Setting | Value |
-| --- | --- |
-| Root Directory | frontend |
-| Framework Preset | Other |
-| Output Directory | public |
-| Build Command | Unset |
-| Node.js Version | 22.x |
-| Server-side environment variable | BACKEND_URL = actual HTTPS Render origin (no path or credentials) |
-
-The configured rewrites and proxy keep browser API requests same-origin, restrict forwarded routes, relay approval cookies and avoid automatic retries of refund confirmations. Do not place Gemini or database credentials in frontend code. Verify actual hosted routes, session continuity and the synthetic approval flow before presenting a live demo.
-
-## Limitations
-
-OpsLedger is an engineering demonstration, not a production payment platform. The local model cache and metrics are per worker; injection detection is heuristic; the public API proxy is not production authentication. Policy answers can abstain when evidence or Gemini is unavailable. Full database-backed and live model verification, hosted deployment and production access controls remain outstanding.
+The smoke checks liveness, API boundaries, synthetic order fixtures, unique refund records, anonymous history refusal and exact linked evidence for the Enterprise fee exception. It requests no refund or shipment mutation (normal audit logging may occur). By default it requires hybrid retrieval; `--allow-keyword` explicitly accepts the documented fallback but is not a hybrid deployment pass. It does not prove live Gemini connectivity, session continuity, or hosted write safety. Complete those checks in a fresh browser session using dedicated synthetic fixtures before submission. Free-tier resource limits and cold starts still need hosted verification.
