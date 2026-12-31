@@ -28,8 +28,6 @@ class Settings(BaseSettings):
     model_cache_ttl_seconds: int = Field(default=300, ge=0, le=3600)
     model_cache_max_entries: int = Field(default=256, ge=0, le=1024)
     model_metrics_endpoint_enabled: bool = True
-    # Local monorepo checkout may serve sibling UI; hosted backend is API-only.
-    serve_local_frontend: bool = True
 
 
 @lru_cache(maxsize=1)

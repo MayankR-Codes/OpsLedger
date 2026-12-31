@@ -14,7 +14,9 @@ from app.models import Account, Order, Refund, Shipment
 from app.schemas import OrderRead, RefundRead
 
 
-router = APIRouter(prefix="/api", tags=["records"])
+from app.audit import AuditedRoute
+
+router = APIRouter(route_class=AuditedRoute, prefix="/api", tags=["records"])
 
 
 @router.get("/orders", response_model=list[OrderRead])

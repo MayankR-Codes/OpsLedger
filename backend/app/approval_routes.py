@@ -17,7 +17,9 @@ from app.services.refunds import confirm_refund, invalidate_pending, preview_app
 from app.tools.contracts import EligibilityInput, RefundExecutorInput, RefundExecutorResult
 
 
-router = APIRouter(prefix="/api/approvals", tags=["explicit refund approval"])
+from app.audit import AuditedRoute
+
+router = APIRouter(route_class=AuditedRoute, prefix="/api/approvals", tags=["explicit refund approval"])
 SESSION_COOKIE = "opsledger_session"
 
 
@@ -35,6 +37,7 @@ def session(request: Request, response: Response, db: Session = Depends(get_db),
         raise HTTPException(status_code=503, detail="Browser session could not be initialized.") from None
     # HttpOnly excludes JS access; SameSite Strict blocks cross-site cookie
     # submission in normal browsers. HTTPS deployments also mark it Secure.
+    request.state.audit_session_id = issued
     response.set_cookie(SESSION_COOKIE, issued, httponly=True, samesite="strict",
                         secure=request.url.scheme == "https", path="/")
     return SessionReady()

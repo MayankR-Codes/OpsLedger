@@ -9,7 +9,9 @@ from app.tools.eligibility import eligibility_engine
 from app.tools.lookup import order_lookup
 
 
-router = APIRouter(prefix="/api/tools", tags=["read-only tools"])
+from app.audit import AuditedRoute
+
+router = APIRouter(route_class=AuditedRoute, prefix="/api/tools", tags=["read-only tools"])
 
 
 @router.post("/order_lookup", response_model=LookupResult)

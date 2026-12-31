@@ -157,3 +157,40 @@ class OperationEvent(Base):
     event_type: Mapped[str] = mapped_column(String(60), nullable=False)
     details: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+class ChatMessage(Base):
+    """Conversation transcript; never used as instructions for the agent."""
+
+    __tablename__ = "chat_messages"
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'assistant')", name="ck_chat_message_role"),
+        UniqueConstraint("session_id", "event_key", name="uq_chat_terminal_event"),
+    )
+
+    message_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[str] = mapped_column(ForeignKey("ticket_sessions.session_id"), index=True)
+    role: Mapped[str] = mapped_column(String(12))
+    message: Mapped[str] = mapped_column(Text)
+    citations: Mapped[list] = mapped_column(JSONB, default=list)
+    claims: Mapped[list] = mapped_column(JSONB, default=list)
+    evidence: Mapped[list] = mapped_column(JSONB, default=list)
+    label: Mapped[Optional[str]] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(100))
+    event_key: Mapped[Optional[str]] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ActivityLog(Base):
+    """API audit metadata; deliberately excludes raw bodies and credentials."""
+
+    __tablename__ = "activity_logs"
+
+    log_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[Optional[str]] = mapped_column(ForeignKey("ticket_sessions.session_id"), index=True)
+    method: Mapped[str] = mapped_column(String(10))
+    route: Mapped[str] = mapped_column(String(100))
+    http_status: Mapped[int] = mapped_column(Integer)
+    outcome: Mapped[str] = mapped_column(String(100))
+    security_code: Mapped[Optional[str]] = mapped_column(String(100))
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

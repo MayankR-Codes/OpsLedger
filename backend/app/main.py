@@ -1,12 +1,11 @@
 """FastAPI application, policy Q&A, read tools and separate approval workflow."""
 
-from pathlib import Path
-
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 
+from app.audit import AuditedRoute, persist_audit
+from app.history_routes import router as history_router
 from app.agent_routes import router as agent_router
 from app.approval_routes import router as approval_router
 from app.config import get_settings
@@ -16,18 +15,16 @@ from app.routes import router as records_router
 from app.tool_routes import router as tools_router
 
 
-FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend" / "public"
-STATIC_DIR = FRONTEND_DIR / "static"
-
-
-def create_app() -> FastAPI:
-    settings = get_settings()
-    local_ui = settings.serve_local_frontend and (FRONTEND_DIR / "index.html").is_file() and STATIC_DIR.is_dir()
+def create_app(*, audit_writer=None) -> FastAPI:
+    """Expose the API independently of the React build and working directory."""
     app = FastAPI(
         title="OpsLedger",
         description="Policy-grounded e-commerce support agent",
         version="0.1.0",
     )
+    app.state.audit_writer = audit_writer
+    app.router.route_class = AuditedRoute
+
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, _exc: RequestValidationError) -> JSONResponse:
         # Default validation errors echo input values, including forged pairs
@@ -35,10 +32,6 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=422, content={"detail": "Invalid request fields or values.",
                                                       "code": "INVALID_REQUEST"})
 
-    # Developer convenience only. Render can boot from backend/ alone, with
-    # no sibling frontend checkout or static assets required.
-    if local_ui:
-        app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     # General tool routes are read-only; the separate approval router owns writes.
     app.include_router(records_router)
     app.include_router(policy_router)
@@ -46,6 +39,7 @@ def create_app() -> FastAPI:
     app.include_router(approval_router)
     # Chat may create preview metadata only; execution stays behind confirm.
     app.include_router(agent_router)
+    app.include_router(history_router)
 
     @app.get("/api/observability/model", tags=["system"])
     def model_observability() -> JSONResponse:
@@ -66,11 +60,9 @@ def create_app() -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     def home():
-        if local_ui:
-            return FileResponse(FRONTEND_DIR / "index.html")
         return JSONResponse({"service": "opsledger", "docs": "/docs", "health": "/health"})
 
     return app
 
 
-app = create_app()
+app = create_app(audit_writer=persist_audit)

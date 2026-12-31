@@ -8,7 +8,9 @@ from app.agent.orchestrator import chat_turn
 from app.approval_routes import browser_session
 from app.db import get_db
 
-router = APIRouter(prefix="/api/chat", tags=["multi-turn support"])
+from app.audit import AuditedRoute
+
+router = APIRouter(route_class=AuditedRoute, prefix="/api/chat", tags=["multi-turn support"])
 
 
 @router.post("", response_model=ChatResult)

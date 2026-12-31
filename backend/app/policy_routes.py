@@ -6,7 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.policies.answers import answer_policy
 
 
-router = APIRouter(prefix="/api/policy", tags=["policy"])
+from app.audit import AuditedRoute
+
+router = APIRouter(route_class=AuditedRoute, prefix="/api/policy", tags=["policy"])
 
 
 class PolicyQuestion(BaseModel):

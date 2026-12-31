@@ -60,7 +60,10 @@ def test_postgresql_ddl_compiles_refund_and_operation_constraints():
     # This is an offline schema inspection, not a substitute for a live DB test.
     ddl = {table.name: str(CreateTable(table).compile(dialect=postgresql.dialect()))
            for table in Base.metadata.sorted_tables}
-    assert len(ddl) == 8
+    assert len(ddl) == 10
+    assert "FOREIGN KEY(session_id)" in ddl["chat_messages"]
+    assert "FOREIGN KEY(session_id)" in ddl["activity_logs"]
+    assert "UNIQUE (session_id, event_key)" in ddl["chat_messages"]
     assert "UNIQUE (order_id)" in ddl[Refund.__tablename__]
     assert "UNIQUE (idempotency_key)" in ddl[Refund.__tablename__]
     assert "UNIQUE (idempotency_key)" in ddl[Operation.__tablename__]
